@@ -6,9 +6,16 @@ gives one. Square brackets mark what was left out or redacted, and a commit with
 section is left out. This file is generated from the commit messages, so a change by hand is
 lost at the next commit.
 
+## Remove the Claude Code getting-started prompt from the README
+
+2026-12-07, [the commit that last changed this file](https://github.com/zululima/mismeet/commits/main/PROMPTS.md), model claude-opus-5-5, effort xhigh.
+
+**1.**
+> remove the getting started from all my repos regarding claude code
+
 ## Count 8 of Play's 12 testers in the README
 
-2026-11-16, [the commit that last changed this file](https://github.com/zululima/mismeet/commits/main/PROMPTS.md), model claude-opus-5-5, effort xhigh.
+2026-11-16, commit [0617b76](https://github.com/zululima/mismeet/commit/0617b767e428c5bfd6ae3ef94ce13102d0dc8156), model claude-opus-5-5, effort xhigh.
 
 **4.** (answer to: have you accepted Apple's updated license agreement?)
 > Done

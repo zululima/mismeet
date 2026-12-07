@@ -15,11 +15,5 @@ testers join [mismeet-testers](https://groups.google.com/g/mismeet-testers) (mem
 hidden) for Google Play, which needs 12 of them for 14 days in a row: 8 are in, 4 to go, then
 the 14 days start.
 
-New here? Paste this into Claude Code:
-
-```text
-clone github.com/zululima/mismeet into ~/Projects and help me build and run it
-```
-
 Code AGPL-3.0-or-later with an [app store exception](LICENSE-APP-STORE-EXCEPTION), prose
 CC BY-SA 4.0, see [CONTRIBUTING.md](CONTRIBUTING.md).
