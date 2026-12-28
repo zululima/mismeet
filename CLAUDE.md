@@ -60,7 +60,7 @@ follows it, and a protocol change edits the spec first, in the same change.
   and it shows the whole text first. A report's text goes through `ProblemReport.redact`, so a
   new line in it, or a new log line at info level, never needs to hold a key, a name or a
   position to be useful. The reports key in `ProtocolConstants` is the user's; its secret is
-  in `~/keys/mismeet-reports.nsec`, which the git-ignored `android/.reports-key` names.
+  in `~/Documents/keys/mismeet-reports.nsec`, which the git-ignored `android/.reports-key` names.
 - Publishing is opt-in and off by default on both platforms (spec section 8.1): the phone then
   only watches its contacts, publishes nothing, not even its relay list, and needs no location
   permission. The "Share my location" switch on the Me screen turns it on. Keep every
