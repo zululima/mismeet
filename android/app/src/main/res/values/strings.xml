@@ -103,6 +103,8 @@
     <string name="app">App</string>
     <string name="version">Version</string>
     <string name="version_detail" translatable="false">Mismeet %1$s (%2$d), Android %3$s</string>
+    <string name="map_data">Map data</string>
+    <string name="map_data_detail">Roads and place names: OpenFreeMap © OpenMapTiles, data from OpenStreetMap (openstreetmap.org/copyright)</string>
     <string name="report">Report</string>
     <string name="report_sent">Sent to the developer</string>
     <string name="report_not_sent">Not sent: no relay took it. Try again later.</string>

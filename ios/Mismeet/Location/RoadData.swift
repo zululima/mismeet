@@ -1,23 +1,17 @@
 import Foundation
 
-/// Road cells for the estimates of spec section 8.6, from Overpass and cached in the caches directory.
+/// Road cells for the estimates of spec section 8.6, from OpenFreeMap.
 actor RoadData {
     private static let maxCellsInMemory = 48
-    private let directory: URL
-    private var cells: [RoadCell: [RoadWay]] = [:]
-    private var order: [RoadCell] = []
-    private var failedAt: [RoadCell: Date] = [:]
+    private var cells: [MapSquare: [RoadWay]] = [:]
+    private var order: [MapSquare] = []
+    private var failedAt: [MapSquare: Date] = [:]
     private var network = RoadNetwork([])
-
-    init() {
-        directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("roads", isDirectory: true)
-    }
 
     func estimate(_ payload: LocationPayload, now: Date) async -> (mode: TravelMode, path: [LatLon], point: LatLon)? {
         let fix = LatLon(latitude: payload.latitude, longitude: payload.longitude)
         let age = Int64(now.timeIntervalSince1970) - Int64(payload.fixTime)
-        var skipped = Set<RoadCell>()
+        var skipped = Set<MapSquare>()
         var loads = 0
         while true {
             let backedOff = failedAt.filter { now.timeIntervalSince($0.value) < ProtocolConstants.rateLimitBackoffSeconds }.keys
@@ -38,20 +32,8 @@ actor RoadData {
         }
     }
 
-    private func load(_ cell: RoadCell, now: Date) async -> Bool {
-        let file = directory.appendingPathComponent("\(cell.row)_\(cell.col).json")
-        var ways: [RoadWay]?
-        if let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-           now.timeIntervalSince(modified) < ProtocolConstants.roadCellCacheSeconds,
-           let data = try? Data(contentsOf: file) {
-            ways = try? Overpass.parse(data)
-        }
-        if ways == nil, let data = await Overpass.fetch(Overpass.query(cell)), let parsed = try? Overpass.parse(data) {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? data.write(to: file, options: .atomic)
-            ways = parsed
-        }
-        guard let ways else {
+    private func load(_ cell: MapSquare, now: Date) async -> Bool {
+        guard let ways = await MapSquares.shared.load(cell, now: now, parse: RoadSquare.parse) else {
             failedAt[cell] = now
             return false
         }
@@ -63,22 +45,5 @@ actor RoadData {
         }
         network = RoadNetwork(cells.values.flatMap { $0 })
         return true
-    }
-}
-
-extension Overpass {
-    /// Posts a query to Overpass, nil unless it answers 200.
-    static func fetch(_ query: String) async -> Data? {
-        var request = URLRequest(url: url, timeoutInterval: 90)
-        request.httpMethod = "POST"
-        request.setValue("app.mismeet.ios (https://github.com/zululima/mismeet)", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        let body = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-        request.httpBody = Data("data=\(body)".utf8)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return data
     }
 }

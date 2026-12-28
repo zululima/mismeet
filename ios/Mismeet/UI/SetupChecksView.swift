@@ -60,6 +60,11 @@ struct SetupChecksView: View {
             }
             Section("App") {
                 row(Check(title: String(localized: "Version"), outcome: .info, detail: version))
+                row(Check(
+                    title: String(localized: "Map data"),
+                    outcome: .info,
+                    detail: String(localized: "Roads and place names: OpenFreeMap © OpenMapTiles, data from OpenStreetMap (openstreetmap.org/copyright)")
+                ))
                 if let sent {
                     row(sent
                         ? Check(title: String(localized: "Report"), outcome: .ok, detail: String(localized: "Sent to the developer"))

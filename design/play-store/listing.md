@@ -80,7 +80,7 @@ on 2026-11-05.
   30 days. The developer runs no server; the location leaves the phone only
   end-to-end encrypted for the chosen contacts, which Play exempts from disclosure, and the
   app has no analytics service or ads. Data is encrypted in transit. The Nostr relays still see a public key, an IP address and publish times,
-  and the Overpass API sees an IP address and the road and place name squares it serves, as
+  and OpenFreeMap sees an IP address and the road and place name squares it serves, as
   `PRIVACY.md` says.
 
 ## Sensitive permissions

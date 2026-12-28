@@ -466,34 +466,51 @@ A contact gets an estimate when its payload has `hdg` and an `spd` of at least 1
 length is `spd` times that span. The mode follows from `spd`: on foot below 2.5 m/s, by bike
 from 2.5 m/s, by car from 8.5 m/s.
 
-Road data are OpenStreetMap ways from the Overpass API, one grid cell at a time. A position's
-cell is `(floor(lat * 100), floor(lon * 50))`, so a cell spans 0.01 degrees of latitude and
-0.02 of longitude, and its bounding box is `(row / 100, col / 50, (row + 1) / 100, (col + 1) /
-50)` written with two decimals. The reader requests whole cells only, never an area centred
-on a contact, so the server learns the areas a map of them would show, not positions. The
-query for a cell is:
+Road data are vector map squares from OpenFreeMap, https://openfreemap.org, made from
+OpenStreetMap in the OpenMapTiles schema. The address of a square is the first entry of `tiles`
+in the TileJSON document at `https://tiles.openfreemap.org/planet`, with `{z}`, `{x}` and `{y}`
+filled in. The reader keeps that address for at most a day and forgets it when a square does not
+come with status 200. It has at most 4 requests open at a time, and it caches squares on the
+device for 30 days.
+
+A position at zoom `z` has a grid point, with `n = 2^z * 4096`, `lat` held between -85.0511 and
+85.0511 degrees, and both numbers held between 0 and `n - 1`:
 
 ```text
-[out:json][timeout:25];
-way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|road|cycleway|path|track|footway|pedestrian)$"](south,west,north,east);
-out tags geom;
+x = round((lon + 180) / 360 * n)
+y = round((1 - asinh(tan(lat)) / pi) / 2 * n)
 ```
 
-Cells are cached on the device for 30 days. Ways that share a coordinate, compared at 7
-decimals, are joined there.
+Its square is `(floor(x / 4096), floor(y / 4096))`. The cell of a position in this section is
+its square at zoom 14, about 1.2 km wide at 60 degrees of latitude and 2.4 km at the equator.
+The reader requests whole cells only, never an area centred on a contact, so the server learns
+the areas a map of them would show, not positions.
 
-The ways a mode may use, by `highway` value:
+The ways of a cell are the line features of its `transportation` layer, whose extent is 4096,
+that are of a kind listed below. The squares overlap and their lines are simplified, so the
+reader makes one network of them:
 
-- car: `motorway`, `trunk`, `primary`, `secondary`, `tertiary`, their `_link` variants,
-  `unclassified`, `residential`, `living_street` and `road`. A way with `oneway` `yes`, `true`
-  or `1`, or with `junction` `roundabout` or `circular`, is used only in its drawn direction,
-  and one with `oneway` `-1` only against it.
-- bike: `cycleway`, `path`, `track`, `living_street`, `residential`, `unclassified`, `road`,
-  `tertiary`, `secondary`, `primary` and their `_link` variants, and `footway` or `pedestrian`
-  with `bicycle` `yes` or `designated`; never a way with `bicycle` `no`.
-- foot: `footway`, `pedestrian`, `path`, `track`, `cycleway`, `living_street`, `residential`,
-  `unclassified`, `road`, `tertiary`, `secondary`, `primary` and their `_link` variants;
-  never a way with `foot` `no`.
+1. It cuts each line to the square, `0` to `4096` both ways, and rounds the points where the
+   line crosses an edge to the grid.
+2. Within a cell, a line's end that is no point of another line but lies at most 2 grid points
+   beside one of its segments, about 0.6 m at 60 degrees of latitude, becomes a point of that
+   line, on the nearest such segment. An end on the square's edge does not.
+3. Points are joined where their grid points are the same. Across cells, the line ends on one
+   edge are joined too when each lies at most 3 grid points along the edge from the next.
+
+A way's kind is its `class`, or its `subclass` where `class` is `path`. `minor` stands for the
+`highway` values `unclassified`, `residential`, `living_street` and `road`. The ways a mode may
+use, by kind:
+
+- car: `motorway`, `trunk`, `primary`, `secondary`, `tertiary` and `minor`. A way with `oneway`
+  `1` is used only in its drawn direction, and one with `oneway` `-1` only against it. The
+  schema does not tell a roundabout from other roads, so one that OpenStreetMap does not also
+  mark as one-way is used in both directions.
+- bike: `cycleway`, `path`, `track`, `minor`, `tertiary`, `secondary` and `primary`, and
+  `footway` or `pedestrian` with `bicycle` `yes` or `designated`; never a way with `bicycle`
+  `no`.
+- foot: `footway`, `pedestrian`, `path`, `track`, `cycleway`, `minor`, `tertiary`, `secondary`
+  and `primary`; never a way with `foot` `no`.
 
 Bike and foot use every way in both directions. Distances and bearings are taken on a plane
 around the fix: `x = (lon - lon_fix) * cos(lat_fix) * 111320` and `y = (lat - lat_fix) ×
@@ -502,12 +519,14 @@ around the fix: `x = (lon - lon_fix) * cos(lat_fix) * 111320` and `y = (lat - la
 1. Loads the cells of the fix and of the four points 50 m north, south, east and west of it.
 2. Snaps the fix to the nearest segment of a usable way, in a usable direction whose bearing
    is within 60 degrees of `hdg`, at most 50 m away. Ties go to the smaller bearing
-   difference, then the lower way id. With no such segment there is no estimate.
-3. Travels from the snapped point along the segment. At each node it needs that node's cell,
-   loading it first, and takes the usable segment leaving the node that turns least from the
-   current bearing, never the one leading straight back. Ties go to the same way, then the
-   lower way id. With no segment left it stops at the node.
-4. Stops when it has travelled the estimate's length, or at a node whose cell it cannot load,
+   difference, then the lower way id, which is the feature id. With no such segment there is no
+   estimate.
+3. Travels from the snapped point along the segment. At each node it needs every cell the point
+   lies in, two for a point on an edge and four at a corner, loading them first, and takes the
+   usable segment leaving the node that turns least from the current bearing, never the one
+   leading straight back. Ties go to the same way, then the lower way id. With no segment left
+   it stops at the node.
+4. Stops when it has travelled the estimate's length, or at a node with a cell it cannot load,
    or after loading 12 cells for this estimate.
 
 The estimate is the point where it stopped and the path travelled to it. The reader shows the
@@ -519,29 +538,25 @@ A reader names the district, town or village around a contact's last payload, su
 Kumpula for a position in Helsinki, rather than the city. The name is for display only and is
 never published.
 
-Names are OpenStreetMap place nodes from the Overpass API, one cell at a time, so that, as
-with the road cells of section 8.6, the server learns areas and not positions. A position's
-place cell is `(floor(lat * 10), floor(lon * 5))`, so a cell spans 0.1 degrees of latitude
-and 0.2 of longitude, and its bounding box is `(row / 10, col / 5, (row + 1) / 10, (col + 1) /
-5)` written with one decimal. The query for a cell is:
+Names are the points of the `place` layer in OpenFreeMap's squares of zoom 12, fetched and
+cached as in section 8.6. A square of that zoom is only about 4.9 km wide at 60 degrees of
+latitude, so the reader never asks for one alone: a position's place cell is its square at zoom
+11, about 10 km wide there, and the reader always loads the four squares of zoom 12 in it. The
+server then learns areas and not positions, as with the road cells of section 8.6. The layer
+holds the places up to one whole square beyond each square's edges.
 
-```text
-[out:json][timeout:25];
-node["place"~"^(suburb|town|village|city)$"]["name"](south,west,north,east);
-out;
-```
+With distances on the plane of section 8.6 around the position, the reader:
 
-Cells are cached on the device for 30 days. With distances on the plane of section 8.6 around
-the position, the reader:
+1. Loads every place cell that a box around the position touches. The box reaches `5000 -
+   cos(lat) * 40075016.686 / 4096` metres north, south, east and west, which is 5 km less the
+   width of a square of zoom 12, and where that is negative it is the position alone. With any
+   of the cells unavailable there is no name.
+2. Takes the nearest place whose `class` is `suburb`, `town` or `village` and that lies at most
+   5 km away, ties going to the lower feature id.
+3. With no such place, takes the nearest `city` at most 5 km away in the same way. With none of
+   those either there is no name.
 
-1. Loads every cell that the box from 5 km south-west to 5 km north-east of the position
-   touches. With any of them unavailable there is no name.
-2. Takes the nearest node whose `place` is `suburb`, `town` or `village` and that lies at most
-   5 km away, ties going to the lower node id.
-3. With no such node, takes the nearest `city` node at most 5 km away in the same way. With
-   none of those either there is no name.
-
-The name is that node's `name` tag.
+The name is that place's `name`.
 
 ### 8.8 Problem reports
 
@@ -613,12 +628,12 @@ Other properties:
   included them until it is replaced or expires (section 8.3).
 - A relay that sees both a publisher's event and a reader's query for that author links the
   two by IP address and time. Querying through Tor or a VPN is out of scope for version 1.
-- A reader that shows estimates (section 8.6) asks the Overpass API for the road cells around
+- A reader that shows estimates (section 8.6) asks OpenFreeMap for the road cells around
   contacts that move, which tells that server the reader's IP address and those cells, much
   as map tiles of the same area would.
-- A reader that shows place names (section 8.7) asks the Overpass API for the place cells,
-  about 10 km across, around every contact with a known position, which tells that server the
-  reader's IP address and those cells.
+- A reader that shows place names (section 8.7) asks OpenFreeMap for the place cells, about 10 km
+  across at 60 degrees of latitude and 20 km at the equator, around every contact with a known
+  position, which tells that server the reader's IP address and those cells.
 - The holder of the reports key reads each problem report, but learns from it no key, contact,
   position or relay outside the defaults; the phone model, the app version and the times in it
   remain.
@@ -674,8 +689,13 @@ Other properties:
 | Road snap distance | 50 m |
 | Road snap bearing tolerance | 60 degrees |
 | Road cells per estimate | 12 |
-| Road cell cache | 30 days |
-| Place cell cache | 30 days |
+| Road cell | square of zoom 14 |
+| Place cell | square of zoom 11, loaded as its four squares of zoom 12 |
+| Map address document | `https://tiles.openfreemap.org/planet`, kept 86400 seconds |
+| Map square cache | 30 days |
+| Map requests at a time | at most 4 |
+| Join distance within a road cell | 2 grid points |
+| Join distance along a road cell's edge | 3 grid points |
 | Place name distance | 5 km |
 
 ## 11. Versioning
@@ -707,9 +727,10 @@ platform, and the protocol constants live in a single constants file per platfor
    the earlier invite link and `npub` input are accepted.
 10. Nothing is ever published except kinds `31122` and `10002`, kind `1059` add-back requests
     and kind `1059` problem reports.
-11. An estimate follows section 8.6: the mode from `spd`, the ways each mode may use, the
-    snap, the least turn at each node, and the speed, span and age limits.
-12. A place name follows section 8.7: the cells loaded, the place values and their order of
+11. An estimate follows section 8.6: the mode from `spd`, the cell of a position, the cutting and
+    joining of a cell's lines, the ways each mode may use, the snap, the least turn at each node,
+    and the speed, span and age limits.
+12. A place name follows section 8.7: the cells loaded, the place classes and their order of
     preference, the 5 km limit and the tie rule.
 13. An add-back request follows section 4.5: the content, the wrap's kinds, tags and expiration,
     each reason to discard one, and the newest request per sender.
@@ -767,3 +788,7 @@ platform, and the protocol constants live in a single constants file per platfor
   https://github.com/nostr-protocol/nips/blob/master/78.md
 - Nostr Dev Kit, the Rust implementation and its Swift and Kotlin bindings, formerly
   rust-nostr: https://github.com/nostrdevkit/nostr and https://github.com/nostrdevkit/nostr-sdk-ffi
+- OpenFreeMap, its map squares and terms: https://openfreemap.org
+- OpenMapTiles schema, the layers and fields of the squares: https://openmaptiles.org/schema/
+- Mapbox Vector Tile specification, the format of a square:
+  https://github.com/mapbox/vector-tile-spec/tree/master/2.1

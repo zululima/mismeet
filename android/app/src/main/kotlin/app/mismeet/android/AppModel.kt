@@ -14,6 +14,7 @@ import app.mismeet.android.identity.DeviceKeys
 import app.mismeet.android.location.Countries
 import app.mismeet.android.location.LocationProvider
 import app.mismeet.android.location.LocationService
+import app.mismeet.android.location.MapSquares
 import app.mismeet.android.location.PlaceData
 import app.mismeet.android.location.RoadData
 import app.mismeet.android.nostr.RelayService
@@ -96,8 +97,9 @@ class AppModel private constructor(private val context: Context) {
     private val requesting = Mutex()
     private val reporting = Mutex()
     private val photos = ConcurrentHashMap<String, Pair<Long, Bitmap>>()
-    val roads = RoadData(context)
-    private val places = PlaceData(context)
+    private val squares = MapSquares(context)
+    val roads = RoadData(squares)
+    private val places = PlaceData(squares)
     private val _placeNames = MutableStateFlow<Map<String, String>>(emptyMap())
 
     /** The district, town or village of each contact's last position by contact id, spec section 8.7. */

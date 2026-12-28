@@ -49,7 +49,13 @@ enum ProtocolConstants {
     static let roadSnapMetres = 50.0
     static let roadSnapBearingDegrees = 60.0
     static let roadCellsPerEstimate = 12
-    static let roadCellCacheSeconds: TimeInterval = 2_592_000
-    static let placeCellCacheSeconds: TimeInterval = 2_592_000
+    static let roadCellZoom = 14
+    static let placeCellZoom = 11
+    static let placeSquareZoom = 12
+    static let mapAddressDocument = "https://tiles.openfreemap.org/planet"
+    static let mapAddressSeconds: TimeInterval = 86_400
+    static let mapSquareCacheSeconds: TimeInterval = 2_592_000
+    static let roadJoinDistance = 2.0
+    static let roadEdgeJoinDistance = 3
     static let placeNameMetres = 5_000.0
 }

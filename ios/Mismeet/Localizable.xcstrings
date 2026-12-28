@@ -571,6 +571,16 @@
         }
       }
     },
+    "Map data": {
+      "localizations": {
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karttatiedot"
+          }
+        }
+      }
+    },
     "Me": {
       "localizations": {
         "fi": {
@@ -867,6 +877,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rajoitettu"
+          }
+        }
+      }
+    },
+    "Roads and place names: OpenFreeMap © OpenMapTiles, data from OpenStreetMap (openstreetmap.org/copyright)": {
+      "localizations": {
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiet ja paikannimet: OpenFreeMap © OpenMapTiles, tiedot OpenStreetMapista (openstreetmap.org/copyright)"
           }
         }
       }

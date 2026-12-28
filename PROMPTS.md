@@ -6,9 +6,21 @@ gives one. Square brackets mark what was left out or redacted, and a commit with
 section is left out. This file is generated from the commit messages, so a change by hand is
 lost at the next commit.
 
+## Take roads and place names from OpenFreeMap instead of Overpass
+
+2026-12-28, [the commit that last changed this file](https://github.com/zululima/mismeet/commits/main/PROMPTS.md), model claude-opus-5-6, effort xhigh.
+
+**1.**
+> [a task another Claude session wrote, left out]
+
+Reply: The Google Maps answer stands: live fetching is not banned as such, Kannu's plan can stay, and Mismeet's road lookups use a server that discourages apps. [a note about sessions left out] No code or doc was changed.
+
+**2.** (answer to: Shall I move Mismeet's road lookups from the server that discourages apps to OpenFreeMap?)
+> Yes, move them
+
 ## Remove the Claude Code getting-started prompt from the README
 
-2026-12-07, [the commit that last changed this file](https://github.com/zululima/mismeet/commits/main/PROMPTS.md), model claude-opus-5-5, effort xhigh.
+2026-12-07, commit [c9bfe6e](https://github.com/zululima/mismeet/commit/c9bfe6e5bdd6a11fce3fb3803b317bcdabc974a9), model claude-opus-5-5, effort xhigh.
 
 **1.**
 > remove the getting started from all my repos regarding claude code

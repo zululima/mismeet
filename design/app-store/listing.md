@@ -49,16 +49,11 @@ location,sharing,friends,family,map,privacy,encrypted,nostr,find,where,meet
   order.
 
 What's New in This Version, the version's `CHANGELOG.md` section without the heading, here for
-0.3.0:
+0.3.1:
 
 ```text
-- Adding a contact asks whether to share your location with them, and for how long: one hour, until the end of the day, or until you stop. The switch is in the contact's card.
-- The map follows the layout of Find My: the contact list is a panel over the full map, and the buttons at the bottom right show everyone, someone abroad or you.
-- The app asks for your name once at the start, which you can skip. A request without a name shows Unknown.
-- An iPhone that stays in one place keeps sharing, so its contacts no longer lose it after a day.
-- The Me tab fits one screen. Share now, the last share and problem reports are under Check setup.
-- Finnish, when the phone's language is Finnish.
-- Relays: relay.nostr.net replaces nos.lol, which stopped answering, and problem reports go to offchain.pub and relay.primal.net.
+- The roads behind a moving contact's estimated position, and the names of districts and towns, now come from OpenFreeMap, a map service open to apps. The server used before asks apps like this one not to use it.
+- Check setup credits the sources of that map data.
 ```
 
 ## App Review notes
@@ -90,6 +85,7 @@ With a single device, the Me tab shows the invite and the map shows your own pos
 External services
 - Public Nostr relays: relay.damus.io, relay.nostr.net and relay.primal.net. They store the encrypted location events and the list of relays each user publishes to, and cannot read locations.
 - Apple MapKit for the map.
+- OpenFreeMap (tiles.openfreemap.org) for the OpenStreetMap roads behind a moving contact's estimated position and for the names of districts and towns. It sees which fixed map squares a phone downloads, never a position.
 - The open-source Nostr Dev Kit library (MIT licence) for the Nostr protocol and the encryption.
 Mismeet uses no authentication, payment, analytics, advertising or AI service, and has no server of its own. From build 19, problem reports the user turns on go encrypted over the same Nostr relays to the developer's own key.
 

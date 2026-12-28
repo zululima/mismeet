@@ -48,7 +48,13 @@ object ProtocolConstants {
     const val ROAD_SNAP_METRES = 50.0
     const val ROAD_SNAP_BEARING_DEGREES = 60.0
     const val ROAD_CELLS_PER_ESTIMATE = 12
-    const val ROAD_CELL_CACHE_SECONDS = 2_592_000L
-    const val PLACE_CELL_CACHE_SECONDS = 2_592_000L
+    const val ROAD_CELL_ZOOM = 14
+    const val PLACE_CELL_ZOOM = 11
+    const val PLACE_SQUARE_ZOOM = 12
+    const val MAP_ADDRESS_DOCUMENT = "https://tiles.openfreemap.org/planet"
+    const val MAP_ADDRESS_SECONDS = 86_400L
+    const val MAP_SQUARE_CACHE_SECONDS = 2_592_000L
+    const val ROAD_JOIN_DISTANCE = 2.0
+    const val ROAD_EDGE_JOIN_DISTANCE = 3
     const val PLACE_NAME_METRES = 5_000.0
 }

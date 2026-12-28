@@ -100,6 +100,8 @@
     <string name="no_contacts_detail">Lisää joku hänen lähettämästään kutsusta.</string>
     <string name="app">Appi</string>
     <string name="version">Versio</string>
+    <string name="map_data">Karttatiedot</string>
+    <string name="map_data_detail">Tiet ja paikannimet: OpenFreeMap © OpenMapTiles, tiedot OpenStreetMapista (openstreetmap.org/copyright)</string>
     <string name="report">Raportti</string>
     <string name="report_sent">Lähetetty kehittäjälle</string>
     <string name="report_not_sent">Ei lähetetty: mikään relee ei ottanut sitä vastaan. Yritä myöhemmin uudelleen.</string>

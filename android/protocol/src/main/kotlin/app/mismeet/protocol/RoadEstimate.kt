@@ -1,19 +1,10 @@
 package app.mismeet.protocol
 
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.roundToLong
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
 data class LatLon(val latitude: Double, val longitude: Double)
 
@@ -29,92 +20,81 @@ enum class TravelMode {
     }
 }
 
-/** A grid cell of road data, spec section 8.6. */
-data class RoadCell(val row: Int, val col: Int) {
-    fun bbox(): String =
-        String.format(Locale.ROOT, "%.2f,%.2f,%.2f,%.2f", row / 100.0, col / 50.0, (row + 1) / 100.0, (col + 1) / 50.0)
-
-    companion object {
-        fun of(point: LatLon) = RoadCell(floor(point.latitude * 100).toInt(), floor(point.longitude * 50).toInt())
-    }
-}
-
 data class RoadWay(val id: Long, val tags: Map<String, String>, val points: List<LatLon>) {
+    private val kind: String? get() = if (tags["class"] == "path") tags["subclass"] else tags["class"]
+
+    val isUsable: Boolean get() = kind in CAR_WAYS || kind in FOOT_WAYS
+
     fun allows(mode: TravelMode, forward: Boolean): Boolean {
-        val highway = tags["highway"] ?: return false
+        val kind = kind ?: return false
         return when (mode) {
-            TravelMode.CAR -> highway in CAR_WAYS && when {
-                tags["oneway"] == "-1" -> !forward
-                tags["oneway"] in setOf("yes", "true", "1") || tags["junction"] in setOf("roundabout", "circular") -> forward
+            TravelMode.CAR -> kind in CAR_WAYS && when (tags["oneway"]) {
+                "1" -> forward
+                "-1" -> !forward
                 else -> true
             }
             TravelMode.BIKE -> tags["bicycle"] != "no" &&
-                (highway in BIKE_WAYS || highway in setOf("footway", "pedestrian") && tags["bicycle"] in setOf("yes", "designated"))
-            TravelMode.FOOT -> tags["foot"] != "no" && highway in FOOT_WAYS
+                (kind in BIKE_WAYS || kind in setOf("footway", "pedestrian") && tags["bicycle"] in setOf("yes", "designated"))
+            TravelMode.FOOT -> tags["foot"] != "no" && kind in FOOT_WAYS
         }
     }
 
     private companion object {
-        val MAIN_ROADS = listOf("primary", "secondary", "tertiary").flatMap { listOf(it, "${it}_link") }
-        val CAR_WAYS = setOf("motorway", "motorway_link", "trunk", "trunk_link", "unclassified", "residential", "living_street", "road") + MAIN_ROADS
-        val BIKE_WAYS = setOf("cycleway", "path", "track", "living_street", "residential", "unclassified", "road") + MAIN_ROADS
-        val FOOT_WAYS = setOf("footway", "pedestrian", "path", "track", "cycleway", "living_street", "residential", "unclassified", "road") + MAIN_ROADS
+        val CAR_WAYS = setOf("motorway", "trunk", "primary", "secondary", "tertiary", "minor")
+        val BIKE_WAYS = setOf("cycleway", "path", "track", "minor", "tertiary", "secondary", "primary")
+        val FOOT_WAYS = BIKE_WAYS + setOf("footway", "pedestrian")
     }
 }
 
-object Overpass {
-    const val URL = "https://overpass-api.de/api/interpreter"
-    private const val HIGHWAYS = "motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|" +
-        "tertiary|tertiary_link|unclassified|residential|living_street|road|cycleway|path|track|footway|pedestrian"
-    private val KEPT_TAGS = setOf("highway", "oneway", "junction", "bicycle", "foot")
-
-    fun query(cell: RoadCell): String =
-        "[out:json][timeout:25];\nway[\"highway\"~\"^($HIGHWAYS)$\"](${cell.bbox()});\nout tags geom;"
-
-    fun parse(text: String): List<RoadWay> =
-        Json.parseToJsonElement(text).jsonObject["elements"]?.jsonArray.orEmpty().mapNotNull { element ->
-            val way = element.jsonObject
-            if (way["type"]?.jsonPrimitive?.content != "way") return@mapNotNull null
-            val id = way["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
-            val tags = way["tags"]?.jsonObject.orEmpty().filterKeys { it in KEPT_TAGS }.mapValues { it.value.jsonPrimitive.content }
-            val points = way["geometry"]?.jsonArray.orEmpty().mapNotNull { point ->
-                val lat = point.jsonObject["lat"]?.jsonPrimitive?.doubleOrNull
-                val lon = point.jsonObject["lon"]?.jsonPrimitive?.doubleOrNull
-                if (lat != null && lon != null) LatLon(lat, lon) else null
-            }
-            if (points.size < 2) null else RoadWay(id, tags, points)
-        }
-}
-
-/** The ways of the loaded cells, joined where they share a coordinate. */
+/** The ways of the loaded cells, joined where they share a grid point and across the cells' edges. */
 class RoadNetwork(ways: Collection<RoadWay>) {
-    internal data class Node(val lat: Long, val lon: Long)
-
-    internal class Segment(val way: RoadWay, val from: LatLon, val to: LatLon, val forward: Boolean) {
-        val fromNode = node(from)
-        val toNode = node(to)
-    }
+    internal class Segment(
+        val way: RoadWay,
+        val from: LatLon,
+        val to: LatLon,
+        val forward: Boolean,
+        val fromNode: GridPoint,
+        val toNode: GridPoint,
+    )
 
     internal val segments: List<Segment>
-    internal val leaving: Map<Node, List<Segment>>
+    internal val leaving: Map<GridPoint, List<Segment>>
 
     init {
-        segments = ways.distinctBy { it.id }.flatMap { way ->
-            way.points.zipWithNext().filter { (a, b) -> a != b }.flatMap { (a, b) ->
-                listOf(Segment(way, a, b, true), Segment(way, b, a, false))
+        val lines = ways.map { way -> way.points.map { GridPoint.of(it, ProtocolConstants.ROAD_CELL_ZOOM) } }
+        val joined = joinedEnds(lines)
+        segments = ways.zip(lines).flatMap { (way, line) ->
+            val nodes = line.map { joined[it] ?: it }
+            (1 until nodes.size).filter { nodes[it - 1] != nodes[it] }.flatMap { i ->
+                val a = way.points[i - 1]
+                val b = way.points[i]
+                listOf(Segment(way, a, b, true, nodes[i - 1], nodes[i]), Segment(way, b, a, false, nodes[i], nodes[i - 1]))
             }
         }
         leaving = segments.groupBy { it.fromNode }
     }
 
-    internal companion object {
-        fun node(point: LatLon) = Node((point.latitude * 1e7).roundToLong(), (point.longitude * 1e7).roundToLong())
+    private companion object {
+        /** The line ends that lie close together on one edge of the cells, each with the node it joins. */
+        fun joinedEnds(lines: List<List<GridPoint>>): Map<GridPoint, GridPoint> {
+            val side = GridPoint.SQUARE_SIDE
+            val reach = ProtocolConstants.ROAD_EDGE_JOIN_DISTANCE
+            val ends = lines.filter { it.isNotEmpty() }.flatMap { listOf(it.first(), it.last()) }.distinct()
+            val joined = mutableMapOf<GridPoint, GridPoint>()
+            ends.filter { it.x % side == 0 }.sortedWith(compareBy({ it.x }, { it.y })).zipWithNext { a, b ->
+                if (a.x == b.x && b.y - a.y <= reach) joined[b] = joined[a] ?: a
+            }
+            ends.filter { it.y % side == 0 && it.x % side != 0 }.sortedWith(compareBy({ it.y }, { it.x })).zipWithNext { a, b ->
+                if (a.y == b.y && b.x - a.x <= reach) joined[b] = joined[a] ?: a
+            }
+            return joined
+        }
     }
 }
 
 sealed interface EstimateResult {
     data class Estimate(val mode: TravelMode, val path: List<LatLon>, val point: LatLon) : EstimateResult
-    data class NeedsCell(val cell: RoadCell) : EstimateResult
+    data class NeedsCell(val cell: MapSquare) : EstimateResult
     data object None : EstimateResult
 }
 
@@ -129,8 +109,8 @@ object RoadEstimator {
         heading: Int?,
         ageSeconds: Long,
         network: RoadNetwork,
-        loaded: Set<RoadCell>,
-        unavailable: Set<RoadCell> = emptySet(),
+        loaded: Set<MapSquare>,
+        unavailable: Set<MapSquare> = emptySet(),
     ): EstimateResult {
         if (speed == null || heading == null || speed < ProtocolConstants.ESTIMATE_MIN_SPEED) return EstimateResult.None
         if (ageSeconds > ProtocolConstants.ESTIMATE_MAX_FIX_AGE_SECONDS) return EstimateResult.None
@@ -165,9 +145,9 @@ object RoadEstimator {
             remaining -= left
             position = end
             path += segment.to
-            val cell = RoadCell.of(segment.to)
-            if (cell !in loaded) {
-                return if (cell in unavailable) EstimateResult.Estimate(mode, path, segment.to) else EstimateResult.NeedsCell(cell)
+            val missing = MapSquare.roadCells(GridPoint.of(segment.to, ProtocolConstants.ROAD_CELL_ZOOM)).filter { it !in loaded }
+            if (missing.isNotEmpty()) {
+                return if (missing.any { it in unavailable }) EstimateResult.Estimate(mode, path, segment.to) else EstimateResult.NeedsCell(missing.first())
             }
             val bearing = plane.bearing(segment.from, segment.to)
             val current = segment
@@ -183,12 +163,12 @@ object RoadEstimator {
     }
 
     /** The cells of the fix and of the points one snap distance north, south, east and west of it. */
-    fun startCells(fix: LatLon): List<RoadCell> = startCells(Plane(fix))
+    fun startCells(fix: LatLon): List<MapSquare> = startCells(Plane(fix))
 
-    private fun startCells(plane: Plane): List<RoadCell> {
+    private fun startCells(plane: Plane): List<MapSquare> {
         val d = ProtocolConstants.ROAD_SNAP_METRES
         return listOf(0.0 to 0.0, 0.0 to d, 0.0 to -d, d to 0.0, -d to 0.0)
-            .map { (x, y) -> RoadCell.of(plane.point(x, y)) }
+            .map { (x, y) -> MapSquare.of(plane.point(x, y), ProtocolConstants.ROAD_CELL_ZOOM) }
             .distinct()
     }
 

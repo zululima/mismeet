@@ -1,35 +1,5 @@
 import Foundation
 
-/// A grid cell of place names, spec section 8.7.
-struct PlaceCell: Hashable {
-    var row: Int
-    var col: Int
-
-    init(row: Int, col: Int) {
-        self.row = row
-        self.col = col
-    }
-
-    init(_ point: LatLon) {
-        row = Int((point.latitude * 10).rounded(.down))
-        col = Int((point.longitude * 5).rounded(.down))
-    }
-
-    var bbox: String {
-        String(format: "%.1f,%.1f,%.1f,%.1f", locale: Locale(identifier: "en_US_POSIX"),
-               Double(row) / 10, Double(col) / 5, Double(row + 1) / 10, Double(col + 1) / 5)
-    }
-
-    /// The cells that the box from 5 km south-west to 5 km north-east of the position touches.
-    static func around(_ point: LatLon) -> [PlaceCell] {
-        let dLat = ProtocolConstants.placeNameMetres / PlaceNames.metresPerLat
-        let dLon = ProtocolConstants.placeNameMetres / PlaceNames.metresPerLon(at: point.latitude)
-        let low = PlaceCell(LatLon(latitude: point.latitude - dLat, longitude: point.longitude - dLon))
-        let high = PlaceCell(LatLon(latitude: point.latitude + dLat, longitude: point.longitude + dLon))
-        return (low.row...high.row).flatMap { row in (low.col...high.col).map { PlaceCell(row: row, col: $0) } }
-    }
-}
-
 struct Place: Equatable {
     var id: Int64
     var place: String
@@ -44,19 +14,30 @@ enum PlaceNames {
         cos(latitude * .pi / 180) * 111_320
     }
 
-    static func query(_ cell: PlaceCell) -> String {
-        "[out:json][timeout:25];\nnode[\"place\"~\"^(suburb|town|village|city)$\"][\"name\"](\(cell.bbox));\nout;"
+    /// The cells a name needs, whose squares hold the places up to one square beyond their edges.
+    static func cells(around point: LatLon) -> [MapSquare] {
+        let square = cos(point.latitude * .pi / 180) * 40_075_016.686 / Double(1 << ProtocolConstants.placeSquareZoom)
+        let reach = max(ProtocolConstants.placeNameMetres - square, 0)
+        let dLat = reach / metresPerLat
+        let dLon = reach / metresPerLon(at: point.latitude)
+        let zoom = ProtocolConstants.placeCellZoom
+        let northWest = MapSquare(LatLon(latitude: point.latitude + dLat, longitude: point.longitude - dLon), zoom: zoom)
+        let southEast = MapSquare(LatLon(latitude: point.latitude - dLat, longitude: point.longitude + dLon), zoom: zoom)
+        return (northWest.y...southEast.y).flatMap { y in
+            (northWest.x...southEast.x).map { MapSquare(zoom: zoom, x: $0, y: y) }
+        }
     }
 
-    static func parse(_ data: Data) throws -> [Place] {
-        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let elements = root?["elements"] as? [[String: Any]] ?? []
-        return elements.compactMap { node in
-            guard node["type"] as? String == "node", let id = (node["id"] as? NSNumber)?.int64Value,
-                  let lat = (node["lat"] as? NSNumber)?.doubleValue, let lon = (node["lon"] as? NSNumber)?.doubleValue,
-                  let tags = node["tags"] as? [String: Any], let place = tags["place"] as? String,
-                  let name = tags["name"] as? String else { return nil }
-            return Place(id: id, place: place, name: name, point: LatLon(latitude: lat, longitude: lon))
+    /// The four squares a place cell is loaded as.
+    static func squares(of cell: MapSquare) -> [MapSquare] {
+        [(0, 0), (1, 0), (0, 1), (1, 1)].map { MapSquare(zoom: cell.zoom + 1, x: cell.x * 2 + $0.0, y: cell.y * 2 + $0.1) }
+    }
+
+    static func parse(_ data: Data, in square: MapSquare) throws -> [Place] {
+        try VectorTile.features(data, layer: "place").compactMap { feature in
+            guard feature.kind == .point, let place = feature.tags["class"], let name = feature.tags["name"],
+                  let point = feature.parts.first?.first else { return nil }
+            return Place(id: feature.id, place: place, name: name, point: square.latLon(point))
         }
     }
 

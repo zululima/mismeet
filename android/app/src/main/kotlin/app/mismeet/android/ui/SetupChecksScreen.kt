@@ -152,6 +152,7 @@ fun SetupChecksScreen(model: AppModel, onDone: () -> Unit, modifier: Modifier = 
                     stringResource(R.string.version_detail, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.VERSION.RELEASE),
                 ),
             )
+            CheckRow(Check(stringResource(R.string.map_data), Outcome.INFO, stringResource(R.string.map_data_detail)))
             sent?.let {
                 CheckRow(
                     if (it) {

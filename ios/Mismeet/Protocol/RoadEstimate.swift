@@ -19,123 +19,89 @@ enum TravelMode: Equatable {
     }
 }
 
-/// A grid cell of road data, spec section 8.6.
-struct RoadCell: Hashable {
-    var row: Int
-    var col: Int
-
-    init(row: Int, col: Int) {
-        self.row = row
-        self.col = col
-    }
-
-    init(_ point: LatLon) {
-        row = Int((point.latitude * 100).rounded(.down))
-        col = Int((point.longitude * 50).rounded(.down))
-    }
-
-    var bbox: String {
-        String(format: "%.2f,%.2f,%.2f,%.2f", locale: Locale(identifier: "en_US_POSIX"),
-               Double(row) / 100, Double(col) / 50, Double(row + 1) / 100, Double(col + 1) / 50)
-    }
-}
-
 struct RoadWay: Equatable {
     var id: Int64
     var tags: [String: String]
     var points: [LatLon]
 
-    private static let mainRoads = ["primary", "secondary", "tertiary"].flatMap { [$0, "\($0)_link"] }
-    private static let carWays = Set(["motorway", "motorway_link", "trunk", "trunk_link", "unclassified", "residential", "living_street", "road"] + mainRoads)
-    private static let bikeWays = Set(["cycleway", "path", "track", "living_street", "residential", "unclassified", "road"] + mainRoads)
-    private static let footWays = Set(["footway", "pedestrian", "path", "track", "cycleway", "living_street", "residential", "unclassified", "road"] + mainRoads)
+    private static let carWays: Set = ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"]
+    private static let bikeWays: Set = ["cycleway", "path", "track", "minor", "tertiary", "secondary", "primary"]
+    private static let footWays = bikeWays.union(["footway", "pedestrian"])
+
+    private var kind: String? { tags["class"] == "path" ? tags["subclass"] : tags["class"] }
+
+    var isUsable: Bool { kind.map { Self.carWays.contains($0) || Self.footWays.contains($0) } ?? false }
 
     func allows(_ mode: TravelMode, forward: Bool) -> Bool {
-        guard let highway = tags["highway"] else { return false }
+        guard let kind else { return false }
         switch mode {
         case .car:
-            guard Self.carWays.contains(highway) else { return false }
-            if tags["oneway"] == "-1" { return !forward }
-            if ["yes", "true", "1"].contains(tags["oneway"]) || ["roundabout", "circular"].contains(tags["junction"]) { return forward }
-            return true
+            guard Self.carWays.contains(kind) else { return false }
+            switch tags["oneway"] {
+            case "1": return forward
+            case "-1": return !forward
+            default: return true
+            }
         case .bike:
             guard tags["bicycle"] != "no" else { return false }
-            return Self.bikeWays.contains(highway)
-                || (["footway", "pedestrian"].contains(highway) && ["yes", "designated"].contains(tags["bicycle"]))
+            return Self.bikeWays.contains(kind)
+                || (["footway", "pedestrian"].contains(kind) && ["yes", "designated"].contains(tags["bicycle"]))
         case .foot:
-            return tags["foot"] != "no" && Self.footWays.contains(highway)
+            return tags["foot"] != "no" && Self.footWays.contains(kind)
         }
     }
 }
 
-enum Overpass {
-    static let url = URL(string: "https://overpass-api.de/api/interpreter")!
-    private static let highways = "motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|"
-        + "tertiary|tertiary_link|unclassified|residential|living_street|road|cycleway|path|track|footway|pedestrian"
-    private static let keptTags: Set = ["highway", "oneway", "junction", "bicycle", "foot"]
-
-    static func query(_ cell: RoadCell) -> String {
-        "[out:json][timeout:25];\nway[\"highway\"~\"^(\(highways))$\"](\(cell.bbox));\nout tags geom;"
-    }
-
-    static func parse(_ data: Data) throws -> [RoadWay] {
-        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let elements = root?["elements"] as? [[String: Any]] ?? []
-        return elements.compactMap { way in
-            guard way["type"] as? String == "way", let id = (way["id"] as? NSNumber)?.int64Value else { return nil }
-            let tags = (way["tags"] as? [String: Any] ?? [:]).reduce(into: [String: String]()) { result, entry in
-                if keptTags.contains(entry.key), let value = entry.value as? String { result[entry.key] = value }
-            }
-            let points = (way["geometry"] as? [[String: Any]] ?? []).compactMap { point -> LatLon? in
-                guard let lat = (point["lat"] as? NSNumber)?.doubleValue, let lon = (point["lon"] as? NSNumber)?.doubleValue else { return nil }
-                return LatLon(latitude: lat, longitude: lon)
-            }
-            return points.count < 2 ? nil : RoadWay(id: id, tags: tags, points: points)
-        }
-    }
-}
-
-/// The ways of the loaded cells, joined where they share a coordinate.
+/// The ways of the loaded cells, joined where they share a grid point and across the cells' edges.
 struct RoadNetwork {
-    struct Node: Hashable {
-        var lat: Int64
-        var lon: Int64
-
-        init(_ point: LatLon) {
-            lat = Int64((point.latitude * 1e7).rounded())
-            lon = Int64((point.longitude * 1e7).rounded())
-        }
-    }
-
     struct Segment {
         var way: RoadWay
         var from: LatLon
         var to: LatLon
         var forward: Bool
-        var fromNode: Node { Node(from) }
-        var toNode: Node { Node(to) }
+        var fromNode: GridPoint
+        var toNode: GridPoint
     }
 
     let segments: [Segment]
-    let leaving: [Node: [Segment]]
+    let leaving: [GridPoint: [Segment]]
 
     init(_ ways: [RoadWay]) {
-        var seen = Set<Int64>()
+        let lines = ways.map { way in way.points.map { GridPoint($0, zoom: ProtocolConstants.roadCellZoom) } }
+        let joined = Self.joinedEnds(lines)
         var segments: [Segment] = []
-        for way in ways where seen.insert(way.id).inserted {
-            for (a, b) in zip(way.points, way.points.dropFirst()) where a != b {
-                segments.append(Segment(way: way, from: a, to: b, forward: true))
-                segments.append(Segment(way: way, from: b, to: a, forward: false))
+        for (way, line) in zip(ways, lines) {
+            let nodes = line.map { joined[$0] ?? $0 }
+            for i in nodes.indices.dropFirst() where nodes[i - 1] != nodes[i] {
+                let (a, b) = (way.points[i - 1], way.points[i])
+                segments.append(Segment(way: way, from: a, to: b, forward: true, fromNode: nodes[i - 1], toNode: nodes[i]))
+                segments.append(Segment(way: way, from: b, to: a, forward: false, fromNode: nodes[i], toNode: nodes[i - 1]))
             }
         }
         self.segments = segments
         leaving = Dictionary(grouping: segments, by: \.fromNode)
     }
+
+    /// The line ends that lie close together on one edge of the cells, each with the node it joins.
+    private static func joinedEnds(_ lines: [[GridPoint]]) -> [GridPoint: GridPoint] {
+        let side = GridPoint.squareSide
+        let ends = Set(lines.flatMap { [$0.first, $0.last].compactMap { $0 } })
+        var joined: [GridPoint: GridPoint] = [:]
+        let vertical = ends.filter { $0.x % side == 0 }.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+        for (a, b) in zip(vertical, vertical.dropFirst()) where a.x == b.x && b.y - a.y <= ProtocolConstants.roadEdgeJoinDistance {
+            joined[b] = joined[a] ?? a
+        }
+        let horizontal = ends.filter { $0.y % side == 0 && $0.x % side != 0 }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
+        for (a, b) in zip(horizontal, horizontal.dropFirst()) where a.y == b.y && b.x - a.x <= ProtocolConstants.roadEdgeJoinDistance {
+            joined[b] = joined[a] ?? a
+        }
+        return joined
+    }
 }
 
 enum EstimateResult: Equatable {
     case estimate(mode: TravelMode, path: [LatLon], point: LatLon)
-    case needsCell(RoadCell)
+    case needsCell(MapSquare)
     case none
 }
 
@@ -145,7 +111,7 @@ enum RoadEstimator {
     private static let maxSteps = 10_000
 
     static func estimate(fix: LatLon, speed: Double?, heading: Int?, ageSeconds: Int64, network: RoadNetwork,
-                         loaded: Set<RoadCell>, unavailable: Set<RoadCell> = []) -> EstimateResult {
+                         loaded: Set<MapSquare>, unavailable: Set<MapSquare> = []) -> EstimateResult {
         guard let speed, let heading, speed >= ProtocolConstants.estimateMinSpeed,
               ageSeconds <= ProtocolConstants.estimateMaxFixAgeSeconds else { return .none }
         let length = speed * Double(min(max(ageSeconds, 0), ProtocolConstants.estimateSpanSeconds))
@@ -191,9 +157,9 @@ enum RoadEstimator {
             remaining -= left
             position = end
             path.append(segment.to)
-            let cell = RoadCell(segment.to)
-            if !loaded.contains(cell) {
-                return unavailable.contains(cell) ? .estimate(mode: mode, path: path, point: segment.to) : .needsCell(cell)
+            let missing = MapSquare.roadCells(at: GridPoint(segment.to, zoom: ProtocolConstants.roadCellZoom)).filter { !loaded.contains($0) }
+            if let cell = missing.first {
+                return missing.contains(where: unavailable.contains) ? .estimate(mode: mode, path: path, point: segment.to) : .needsCell(cell)
             }
             let bearing = plane.bearing(segment.from, segment.to)
             let current = segment
@@ -211,15 +177,15 @@ enum RoadEstimator {
     }
 
     /// The cells of the fix and of the points one snap distance north, south, east and west of it.
-    static func startCells(_ fix: LatLon) -> [RoadCell] {
+    static func startCells(_ fix: LatLon) -> [MapSquare] {
         startCells(Plane(origin: fix))
     }
 
-    private static func startCells(_ plane: Plane) -> [RoadCell] {
+    private static func startCells(_ plane: Plane) -> [MapSquare] {
         let d = ProtocolConstants.roadSnapMetres
-        var cells: [RoadCell] = []
+        var cells: [MapSquare] = []
         for (x, y) in [(0.0, 0.0), (0, d), (0, -d), (d, 0), (-d, 0)] {
-            let cell = RoadCell(plane.point(x, y))
+            let cell = MapSquare(plane.point(x, y), zoom: ProtocolConstants.roadCellZoom)
             if !cells.contains(cell) { cells.append(cell) }
         }
         return cells

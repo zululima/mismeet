@@ -2,22 +2,23 @@ import XCTest
 @testable import Mismeet
 
 final class RoadEstimateTests: XCTestCase {
-    // The middle of cell (6016, 1246), about 550 m from each of its edges.
-    private let origin = LatLon(latitude: 60.165, longitude: 24.93)
+    // The middle of the square 14/9326/4742, about 600 m from each of its edges.
+    private let origin = LatLon(latitude: 60.16884, longitude: 24.92798)
+    private let home = MapSquare(zoom: 14, x: 9326, y: 4742)
     private var metresPerLon: Double { cos(origin.latitude * .pi / 180) * 111_320 }
 
     private func at(_ x: Double, _ y: Double) -> LatLon {
         LatLon(latitude: origin.latitude + y / 110_574, longitude: origin.longitude + x / metresPerLon)
     }
 
-    private func way(_ id: Int64, _ points: [(Double, Double)], tags: [String: String] = ["highway": "residential"]) -> RoadWay {
+    private func way(_ id: Int64, _ points: [(Double, Double)], tags: [String: String] = ["class": "minor"]) -> RoadWay {
         RoadWay(id: id, tags: tags, points: points.map { at($0.0, $0.1) })
     }
 
     private func estimate(_ ways: [RoadWay], _ speed: Double?, _ heading: Int?, _ age: Int64, fix: LatLon? = nil,
-                          loaded: Set<RoadCell>? = nil, unavailable: Set<RoadCell> = []) -> EstimateResult {
+                          loaded: Set<MapSquare>? = nil, unavailable: Set<MapSquare> = []) -> EstimateResult {
         let fix = fix ?? at(0, 5)
-        let cells = loaded ?? Set(ways.flatMap(\.points).map { RoadCell($0) } + RoadEstimator.startCells(fix))
+        let cells = loaded ?? Set(ways.flatMap(\.points).flatMap { MapSquare.roadCells(at: GridPoint($0, zoom: 14)) } + RoadEstimator.startCells(fix))
         return RoadEstimator.estimate(fix: fix, speed: speed, heading: heading, ageSeconds: age,
                                       network: RoadNetwork(ways), loaded: cells, unavailable: unavailable)
     }
@@ -82,45 +83,115 @@ final class RoadEstimateTests: XCTestCase {
     }
 
     func testCarKeepsToOneway() {
-        let oneway = [way(1, [(500, 0), (-100, 0)], tags: ["highway": "residential", "oneway": "yes"])]
+        let oneway = [way(1, [(500, 0), (-100, 0)], tags: ["class": "minor", "oneway": "1"])]
         XCTAssertEqual(estimate(oneway, 10, 90, 60), .none)
         assertNear(at(300, 0), point(estimate(oneway, 5, 90, 60)))
+        let against = [way(1, [(500, 0), (-100, 0)], tags: ["class": "minor", "oneway": "-1"])]
+        assertNear(at(500, 0), point(estimate(against, 10, 90, 60)))
+        XCTAssertEqual(estimate(against, 10, 270, 60), .none)
     }
 
     func testBikeUsesCycleTracksButNotMotorways() {
-        XCTAssertEqual(estimate([way(1, [(-100, 0), (2000, 0)], tags: ["highway": "motorway"])], 5, 90, 60), .none)
-        XCTAssertEqual(estimate([way(1, [(-100, 0), (2000, 0)], tags: ["highway": "footway"])], 5, 90, 60), .none)
-        let shared = [way(1, [(-100, 0), (2000, 0)], tags: ["highway": "footway", "bicycle": "designated"])]
+        XCTAssertEqual(estimate([way(1, [(-100, 0), (2000, 0)], tags: ["class": "motorway"])], 5, 90, 60), .none)
+        XCTAssertEqual(estimate([way(1, [(-100, 0), (2000, 0)], tags: ["class": "path", "subclass": "footway"])], 5, 90, 60), .none)
+        let shared = [way(1, [(-100, 0), (2000, 0)], tags: ["class": "path", "subclass": "footway", "bicycle": "designated"])]
         assertNear(at(300, 0), point(estimate(shared, 5, 90, 60)))
     }
 
+    /// A road to the east edge of the home square and one from `gap` grid points south of there onwards.
+    private func acrossTheEdge(gap: Int) -> [RoadWay] {
+        let end = home.latLon(GridPoint(x: 4096, y: 2048))
+        let start = home.latLon(GridPoint(x: 4096, y: 2048 + gap))
+        return [
+            RoadWay(id: 1, tags: ["class": "minor"], points: [at(-100, 0), end]),
+            RoadWay(id: 2, tags: ["class": "minor"], points: [start, at(1500, 0)]),
+        ]
+    }
+
     func testAsksForTheNextCellAndStopsWhenItIsUnavailable() {
-        let ways = [way(1, [(-100, 0), (800, 0)]), way(2, [(800, 0), (1500, 0)])]
-        let home: Set = [RoadCell(row: 6016, col: 1246)]
-        XCTAssertEqual(estimate(ways, 20, 90, 60, loaded: home), .needsCell(RoadCell(row: 6016, col: 1247)))
-        let stopped = estimate(ways, 20, 90, 60, loaded: home, unavailable: [RoadCell(row: 6016, col: 1247)])
-        assertNear(at(800, 0), point(stopped))
+        let next = MapSquare(zoom: 14, x: 9327, y: 4742)
+        XCTAssertEqual(estimate(acrossTheEdge(gap: 0), 20, 90, 60, loaded: [home]), .needsCell(next))
+        let stopped = estimate(acrossTheEdge(gap: 0), 20, 90, 60, loaded: [home], unavailable: [next])
+        assertNear(home.latLon(GridPoint(x: 4096, y: 2048)), point(stopped))
     }
 
-    func testCellsAndQuery() {
-        XCTAssertEqual(RoadCell(LatLon(latitude: 60.1699, longitude: 24.9384)), RoadCell(row: 6016, col: 1246))
-        XCTAssertEqual(RoadCell(row: 6016, col: 1246).bbox, "60.16,24.92,60.17,24.94")
-        XCTAssertTrue(Overpass.query(RoadCell(row: 6016, col: 1246)).contains("(60.16,24.92,60.17,24.94);\nout tags geom;"))
+    func testJoinsRoadsAcrossAnEdge() {
+        assertNear(at(1200, 0), point(estimate(acrossTheEdge(gap: 3), 20, 90, 60)))
+        assertNear(home.latLon(GridPoint(x: 4096, y: 2048)), point(estimate(acrossTheEdge(gap: 4), 20, 90, 60)))
     }
 
-    func testParsesOverpassWays() throws {
-        let json = """
-            {"version":0.6,"elements":[
-              {"type":"way","id":42,"bounds":{},"geometry":[{"lat":60.1,"lon":24.9},{"lat":60.2,"lon":24.95}],
-               "tags":{"highway":"cycleway","name":"Baana","foot":"designated"}},
-              {"type":"way","id":43,"geometry":[{"lat":60.1,"lon":24.9}],"tags":{"highway":"path"}},
-              {"type":"node","id":1,"lat":60.1,"lon":24.9}
-            ]}
-            """
-        let ways = try Overpass.parse(Data(json.utf8))
-        XCTAssertEqual(ways.count, 1)
-        XCTAssertEqual(ways.first?.id, 42)
-        XCTAssertEqual(ways.first?.tags, ["highway": "cycleway", "foot": "designated"])
-        XCTAssertEqual(ways.first?.points, [LatLon(latitude: 60.1, longitude: 24.9), LatLon(latitude: 60.2, longitude: 24.95)])
+    func testSquaresOfAPosition() {
+        XCTAssertEqual(MapSquare(origin, zoom: 14), home)
+        XCTAssertEqual(MapSquare(LatLon(latitude: -33.87, longitude: 151.21), zoom: 14), MapSquare(zoom: 14, x: 15073, y: 9831))
+        XCTAssertEqual(MapSquare(LatLon(latitude: 90, longitude: 180), zoom: 14), MapSquare(zoom: 14, x: 16383, y: 0))
+        let point = GridPoint(x: 38_201_721, y: 19_426_720)
+        XCTAssertEqual(GridPoint(point.latLon(zoom: 14), zoom: 14), point)
+        XCTAssertEqual(MapSquare.roadCells(at: point), [MapSquare(zoom: 14, x: 9326, y: 4742)])
+        XCTAssertEqual(MapSquare.roadCells(at: GridPoint(x: 9327 * 4096, y: 4742 * 4096)), [
+            MapSquare(zoom: 14, x: 9326, y: 4741), MapSquare(zoom: 14, x: 9327, y: 4741),
+            MapSquare(zoom: 14, x: 9326, y: 4742), MapSquare(zoom: 14, x: 9327, y: 4742),
+        ])
     }
+
+    func testAddressOfASquare() {
+        let document = Data(#"{"tilejson":"3.0.0","tiles":["https://tiles.openfreemap.org/planet/1_pt/{z}/{x}/{y}.pbf"]}"#.utf8)
+        let template = MapSquare.template(document)
+        XCTAssertEqual(template.flatMap { home.address($0) }?.absoluteString, "https://tiles.openfreemap.org/planet/1_pt/14/9326/4742.pbf")
+        XCTAssertNil(MapSquare.template(Data("{}".utf8)))
+    }
+
+    func testCutsALineToTheSquare() {
+        let line = [(-100, 50), (100, 150), (100, 5000), (300, 5000), (300, 4000)].map { GridPoint(x: $0.0, y: $0.1) }
+        XCTAssertEqual(RoadSquare.cut(line), [
+            [GridPoint(x: 0, y: 100), GridPoint(x: 100, y: 150), GridPoint(x: 100, y: 4096)],
+            [GridPoint(x: 300, y: 4096), GridPoint(x: 300, y: 4000)],
+        ])
+        XCTAssertEqual(RoadSquare.cut([GridPoint(x: -10, y: 0), GridPoint(x: -10, y: 4096)]), [])
+    }
+
+    func testJoinsAnEndToTheLineItLiesOn() {
+        let road = [GridPoint(x: 0, y: 1000), GridPoint(x: 2000, y: 1000)]
+        let near = [GridPoint(x: 500, y: 1500), GridPoint(x: 500, y: 1002)]
+        let far = [GridPoint(x: 700, y: 1500), GridPoint(x: 700, y: 1003)]
+        XCTAssertEqual(RoadSquare.join([road, near, far]), [[road[0], near[1], road[1]], near, far])
+    }
+
+    func testParsesTheRoadsOfASquare() throws {
+        let ways = try RoadSquare.parse(TestSquare.data, in: home)
+        XCTAssertEqual(ways, [
+            RoadWay(id: 4212, tags: ["class": "path", "subclass": "cycleway", "foot": "designated"], points: [
+                home.latLon(GridPoint(x: 3000, y: 2000)), home.latLon(GridPoint(x: 3500, y: 2001)),
+                home.latLon(GridPoint(x: 4000, y: 2000)), home.latLon(GridPoint(x: 4096, y: 2048)),
+            ]),
+            RoadWay(id: 4312, tags: ["class": "minor", "oneway": "-1"], points: [
+                home.latLon(GridPoint(x: 3500, y: 2500)), home.latLon(GridPoint(x: 3500, y: 2001)),
+            ]),
+        ])
+    }
+
+    func testUnreadableSquaresThrowOrReadWithoutCrashing() {
+        XCTAssertThrowsError(try RoadSquare.parse(Data("<html>".utf8), in: home))
+        XCTAssertThrowsError(try RoadSquare.parse(TestSquare.data.dropLast(), in: home))
+        XCTAssertEqual(try RoadSquare.parse(Data(), in: home), [])
+        for i in TestSquare.data.indices {
+            for bit in 0..<8 {
+                var data = TestSquare.data
+                data[i] ^= 1 << bit
+                _ = try? RoadSquare.parse(data, in: home)
+            }
+        }
+    }
+}
+
+/// A square with, in `transportation`, a cycleway across the east edge, a road that ends one grid point
+/// from it, a service road and a pedestrian area, and in `place` a named suburb and a nameless village.
+enum TestSquare {
+    static let data = Data(base64Encoded: """
+        Gi94AgoFd2F0ZXISEggBEgIAABgDIggJAAASEgAAEhoFY2xhc3MiBgoEbGFrZSiAIBqBAngCCg50cmFuc3BvcnRhdGlvbhIoCPQgEgoAAAEBAg
+        IDAwQEGAIiFQnwLqAfEtAPAIADwAEJt0KXHwpkABIWCNghEgQABQUGGAIiCQnYNognCgDlBxIRCLwiEgIABxgCIgYJAAAKFBQSFQihIxIEAAAB
+        CBgDIggJAAASFAAAFBoFY2xhc3MaCHN1YmNsYXNzGgRmb290GgVsYXllchoFd2lkdGgaBm9uZXdheSIGCgRwYXRoIgoKCGN5Y2xld2F5IgwKCm
+        Rlc2lnbmF0ZWQiAjACIgUVAAAgQCIHCgVtaW5vciICMAEiCQoHc2VydmljZSIMCgpwZWRlc3RyaWFuKIAgGmp4AgoFcGxhY2USFAilAxIGAAAB
+        AQICGAEiBQmAEIAgEg4IrwMSAgADGAEiAwkKChoFY2xhc3MaBG5hbWUaBHJhbmsiCAoGc3VidXJiIgoKCEvDpHB5bMOkIgIwGCIJCgd2aWxsYW
+        dlKIAg
+        """, options: .ignoreUnknownCharacters)!
 }

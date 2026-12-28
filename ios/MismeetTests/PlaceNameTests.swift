@@ -2,7 +2,7 @@ import XCTest
 @testable import Mismeet
 
 final class PlaceNameTests: XCTestCase {
-    // University of Helsinki's Kumpula campus, in cell (602, 124).
+    // University of Helsinki's Kumpula campus, 85 m from the west edge of the square 11/1166/592.
     private let campus = LatLon(latitude: 60.2045, longitude: 24.9625)
     private var metresPerLon: Double { cos(campus.latitude * .pi / 180) * 111_320 }
 
@@ -11,34 +11,28 @@ final class PlaceNameTests: XCTestCase {
               point: LatLon(latitude: campus.latitude + y / 110_574, longitude: campus.longitude + x / metresPerLon))
     }
 
-    func testCellAndQuery() {
-        XCTAssertEqual(PlaceCell(campus), PlaceCell(row: 602, col: 124))
-        XCTAssertEqual(
-            PlaceNames.query(PlaceCell(campus)),
-            "[out:json][timeout:25];\nnode[\"place\"~\"^(suburb|town|village|city)$\"][\"name\"](60.2,24.8,60.3,25.0);\nout;"
-        )
-        XCTAssertEqual(PlaceCell(LatLon(latitude: -33.87, longitude: 151.21)).bbox, "-33.9,151.2,-33.8,151.4")
+    func testCellsReachFiveKilometresWithTheirSquares() {
+        XCTAssertEqual(PlaceNames.cells(around: campus), [MapSquare(zoom: 11, x: 1165, y: 592), MapSquare(zoom: 11, x: 1166, y: 592)])
+        XCTAssertEqual(PlaceNames.cells(around: LatLon(latitude: 69.9, longitude: 27)), [
+            MapSquare(zoom: 11, x: 1177, y: 459), MapSquare(zoom: 11, x: 1177, y: 460),
+        ])
+        XCTAssertEqual(PlaceNames.cells(around: LatLon(latitude: -33.87, longitude: 151.21)), [MapSquare(zoom: 11, x: 1884, y: 1228)])
     }
 
-    func testLoadsTheCellsFiveKilometresAround() {
-        XCTAssertEqual(PlaceCell.around(campus), [
-            PlaceCell(row: 601, col: 124), PlaceCell(row: 601, col: 125),
-            PlaceCell(row: 602, col: 124), PlaceCell(row: 602, col: 125),
+    func testACellIsLoadedAsItsFourSquares() {
+        XCTAssertEqual(PlaceNames.squares(of: MapSquare(zoom: 11, x: 1166, y: 592)), [
+            MapSquare(zoom: 12, x: 2332, y: 1184), MapSquare(zoom: 12, x: 2333, y: 1184),
+            MapSquare(zoom: 12, x: 2332, y: 1185), MapSquare(zoom: 12, x: 2333, y: 1185),
         ])
-        XCTAssertEqual(PlaceCell.around(LatLon(latitude: 60.25, longitude: 24.9)), [PlaceCell(row: 602, col: 124)])
     }
 
-    func testParseKeepsNamedPlaceNodes() throws {
-        let json = """
-        {"elements":[
-          {"type":"node","id":42,"lat":60.2093602,"lon":24.9646243,"tags":{"name":"Kumpula","name:sv":"Gumtäkt","place":"suburb"}},
-          {"type":"node","id":43,"lat":60.2,"lon":24.9,"tags":{"place":"village"}},
-          {"type":"way","id":44,"tags":{"name":"Kumpula","place":"suburb"}}
-        ]}
-        """
-        XCTAssertEqual(try PlaceNames.parse(Data(json.utf8)), [
-            Place(id: 42, place: "suburb", name: "Kumpula", point: LatLon(latitude: 60.2093602, longitude: 24.9646243)),
-        ])
+    func testParseKeepsNamedPlaces() throws {
+        let places = try PlaceNames.parse(TestSquare.data, in: MapSquare(zoom: 12, x: 2331, y: 1184))
+        XCTAssertEqual(places.map(\.id), [421])
+        XCTAssertEqual(places.first?.place, "suburb")
+        XCTAssertEqual(places.first?.name, "Käpylä")
+        XCTAssertEqual(places.first?.point.latitude ?? 0, 60.2179907, accuracy: 1e-6)
+        XCTAssertEqual(places.first?.point.longitude ?? 0, 24.8950195, accuracy: 1e-6)
     }
 
     func testNamesTheDistrictRatherThanTheCity() {

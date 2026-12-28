@@ -4,6 +4,13 @@ Store releases, newest first, in the [Keep a Changelog](https://keepachangelog.c
 Zapstore reads the section whose version matches the published APK as its release notes, and
 Google Play's release notes repeat it.
 
+## [0.3.1] - 2026-12-28
+
+- The roads behind a moving contact's estimated position, and the names of districts and towns,
+  now come from OpenFreeMap, a map service open to apps. The server used before asks apps like
+  this one not to use it.
+- Check setup credits the sources of that map data.
+
 ## [0.3.0] - 2026-11-09
 
 - Adding a contact asks whether to share your location with them, and for how long: one hour,

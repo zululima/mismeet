@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaceNameTest {
-    // University of Helsinki's Kumpula campus, in cell (602, 124).
+    // University of Helsinki's Kumpula campus, 85 m from the west edge of the square 11/1166/592.
     private val campus = LatLon(60.2045, 24.9625)
     private val metresPerLon = cos(Math.toRadians(campus.latitude)) * 111_320.0
 
@@ -14,34 +14,28 @@ class PlaceNameTest {
         Place(id, place, name, LatLon(campus.latitude + y / 110_574.0, campus.longitude + x / metresPerLon))
 
     @Test
-    fun cellAndQuery() {
-        assertEquals(PlaceCell(602, 124), PlaceCell.of(campus))
-        assertEquals(
-            "[out:json][timeout:25];\nnode[\"place\"~\"^(suburb|town|village|city)$\"][\"name\"](60.2,24.8,60.3,25.0);\nout;",
-            PlaceNames.query(PlaceCell.of(campus)),
-        )
-        assertEquals("-33.9,151.2,-33.8,151.4", PlaceCell.of(LatLon(-33.87, 151.21)).bbox())
+    fun cellsReachFiveKilometresWithTheirSquares() {
+        assertEquals(listOf(MapSquare(11, 1165, 592), MapSquare(11, 1166, 592)), PlaceNames.cells(campus))
+        assertEquals(listOf(MapSquare(11, 1177, 459), MapSquare(11, 1177, 460)), PlaceNames.cells(LatLon(69.9, 27.0)))
+        assertEquals(listOf(MapSquare(11, 1884, 1228)), PlaceNames.cells(LatLon(-33.87, 151.21)))
     }
 
     @Test
-    fun loadsTheCellsFiveKilometresAround() {
+    fun aCellIsLoadedAsItsFourSquares() {
         assertEquals(
-            listOf(PlaceCell(601, 124), PlaceCell(601, 125), PlaceCell(602, 124), PlaceCell(602, 125)),
-            PlaceCell.around(campus),
+            listOf(MapSquare(12, 2332, 1184), MapSquare(12, 2333, 1184), MapSquare(12, 2332, 1185), MapSquare(12, 2333, 1185)),
+            PlaceNames.squares(MapSquare(11, 1166, 592)),
         )
-        assertEquals(listOf(PlaceCell(602, 124)), PlaceCell.around(LatLon(60.25, 24.9)))
     }
 
     @Test
-    fun parseKeepsNamedPlaceNodes() {
-        val json = """
-            {"elements":[
-              {"type":"node","id":42,"lat":60.2093602,"lon":24.9646243,"tags":{"name":"Kumpula","name:sv":"Gumtäkt","place":"suburb"}},
-              {"type":"node","id":43,"lat":60.2,"lon":24.9,"tags":{"place":"village"}},
-              {"type":"way","id":44,"tags":{"name":"Kumpula","place":"suburb"}}
-            ]}
-        """.trimIndent()
-        assertEquals(listOf(Place(42, "suburb", "Kumpula", LatLon(60.2093602, 24.9646243))), PlaceNames.parse(json))
+    fun parseKeepsNamedPlaces() {
+        val place = PlaceNames.parse(TestSquare.data, MapSquare(12, 2331, 1184)).single()
+        assertEquals(421L, place.id)
+        assertEquals("suburb", place.place)
+        assertEquals("Käpylä", place.name)
+        assertEquals(60.2179907, place.point.latitude, 1e-6)
+        assertEquals(24.8950195, place.point.longitude, 1e-6)
     }
 
     @Test
