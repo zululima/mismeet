@@ -112,6 +112,9 @@ follows it, and a protocol change edits the spec first, in the same change.
 
 ## Releases
 
+- Mismeet has been off the App Store and Google Play since 2026-12-29, when the user asked to
+  take it out of both: a push ships neither app until the user says it goes back. The rest of
+  this section is how store releases ran until then.
 - Android goes to Google Play as an app bundle from `bundleRelease`, signed with the upload
   key and re-signed by Play App Signing with a key Google generated; `zapstore.yaml` also
   describes it for Zapstore (not F-Droid). iOS goes to the App Store through

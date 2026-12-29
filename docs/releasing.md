@@ -1,5 +1,8 @@
 # Releasing
 
+Mismeet left the App Store and Google Play on 29 December 2026, so no push ships a store build
+for now. This is how releases ran until then.
+
 Android goes to Google Play, and [`zapstore.yaml`](../zapstore.yaml) also describes it for
 [Zapstore](https://zapstore.dev), the Nostr app store; it is not on F-Droid. iOS goes to the
 App Store. Anyone who would rather avoid the App Store builds and

@@ -6,9 +6,18 @@ gives one. Square brackets mark what was left out or redacted, and a commit with
 section is left out. This file is generated from the commit messages, so a change by hand is
 lost at the next commit.
 
+## Say that Mismeet has left the App Store and Google Play
+
+2026-12-29, [the commit that last changed this file](https://github.com/zululima/mismeet/commits/main/PROMPTS.md), model claude-opus-5-6, effort xhigh.
+
+**1.**
+> lets take out mismeet from app store and play store. lets also
+> announce in the mismeet test group that itll be integrated to
+> kannu/kohina later on
+
 ## Name the reports key's present folder in CLAUDE.md
 
-2026-12-28, [the commit that last changed this file](https://github.com/zululima/mismeet/commits/main/PROMPTS.md), model claude-opus-5-6, effort xhigh.
+2026-12-28, commit [902cc49](https://github.com/zululima/mismeet/commit/902cc49457e2a4b51f1c4a48c2797638605ab3ff), model claude-opus-5-6, effort xhigh.
 
 **2.** (answer to: Shall I move Mismeet's road lookups from the server that discourages apps to OpenFreeMap?) Quoted under [b622da4](https://github.com/zululima/mismeet/commit/b622da4092329bd2aa7eba41ad6d1e861eb4c58d).
 
