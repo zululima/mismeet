@@ -6,9 +6,24 @@ gives one. Square brackets mark what was left out or redacted, and a commit with
 section is left out. This file is generated from the commit messages, so a change by hand is
 lost at the next commit.
 
-## Say that Mismeet has left the App Store and Google Play
+## Say in the README that Mismeet joins Kannu
 
 2026-12-29, [the commit that last changed this file](https://github.com/zululima/mismeet/commits/main/PROMPTS.md), model claude-opus-5-6, effort xhigh.
+
+**2.**
+> Yes, post it
+
+**3.**
+> also maybe archive mismeet on github
+
+Reply: The announcement went out to the Mismeet testers group at 10:53, and the welcome message now has the same text: [an address]
+
+**4.** (answer to: shall I add that line to the README and then archive zululima/mismeet on GitHub?)
+> Yes, archive it
+
+## Say that Mismeet has left the App Store and Google Play
+
+2026-12-29, commit [3801bac](https://github.com/zululima/mismeet/commit/3801bac4b6cba284b2f77fb9eed279c17cb64d8c), model claude-opus-5-6, effort xhigh.
 
 **1.**
 > lets take out mismeet from app store and play store. lets also

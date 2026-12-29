@@ -12,6 +12,8 @@ its location to relays encrypted for each contact it shares with: no server, no 
 Mismeet left the App Store and Google Play on 29 December 2026; phones that have it keep it.
 Android 10 and later can still take the
 [APK](https://github.com/zululima/mismeet/releases/latest/download/mismeet.apk).
+Mismeet will later become part of [Kannu](https://github.com/kaikille/kannu). This repository is
+archived.
 
 Code AGPL-3.0-or-later with an [app store exception](LICENSE-APP-STORE-EXCEPTION), prose
 CC BY-SA 4.0, see [CONTRIBUTING.md](CONTRIBUTING.md).
